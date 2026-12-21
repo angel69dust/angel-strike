@@ -4079,7 +4079,127 @@ try{init();animate();}catch(err){var eb=document.getElementById('errBox');if(eb)
 #loadoutGrid .loChip.knifeChip{border-color:rgba(222,177,91,.58)!important;background:linear-gradient(145deg,rgba(52,42,30,.98),rgba(17,21,34,.98))!important}
 #loadoutGrid .loChip.knifeChip.used{border-color:#e9c16b!important;box-shadow:0 0 18px rgba(233,193,107,.24)!important;background:linear-gradient(145deg,rgba(105,75,31,.96),rgba(24,30,42,.98))!important}
 #loadoutGrid .loMeta{font-size:10px;color:#b8c9dc;margin-top:3px}
+
+/* === Smooth inertial scrolling + hidden scroll tracks === */
+html { scroll-behavior: smooth; }
+.overlayScreen,
+#settingsScroll,
+#loadoutGrid,
+#shopGrid,
+#mapGrid,
+.shopGrid,
+.shopItems,
+.menuCards,
+#errBox {
+  scroll-behavior: smooth !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+.overlayScreen::-webkit-scrollbar,
+#settingsScroll::-webkit-scrollbar,
+#loadoutGrid::-webkit-scrollbar,
+#shopGrid::-webkit-scrollbar,
+#mapGrid::-webkit-scrollbar,
+.shopGrid::-webkit-scrollbar,
+.shopItems::-webkit-scrollbar,
+.menuCards::-webkit-scrollbar,
+#errBox::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+/* Hide tracks without disabling wheel, touch, or keyboard scrolling. */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { width: 0 !important; height: 0 !important; }
+
+/* Slightly stronger glass blur on menus; gameplay blur is applied to the 3D canvas only. */
+.overlayScreen { backdrop-filter: blur(9px) saturate(1.12); -webkit-backdrop-filter: blur(9px) saturate(1.12); }
+#settingsScroll { scroll-padding-block: 14px; }
+@media (prefers-reduced-motion: reduce) {
+  html, .overlayScreen, #settingsScroll, #loadoutGrid, #mapGrid { scroll-behavior: auto !important; }
+}
+
 </style>
+
+
+<script id="angel-smooth-scroll-and-motion-blur">
+(function () {
+  'use strict';
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var scrollTargets = '.overlayScreen, #settingsScroll, #loadoutGrid, #shopGrid, #mapGrid, .shopGrid, .shopItems, .menuCards, #errBox';
+  var activeScrolls = new WeakMap();
+
+  /* Wheel inertia for scrollable panels. Native touch scrolling remains untouched. */
+  if (!reduceMotion) {
+    document.addEventListener('wheel', function (event) {
+      if (event.ctrlKey || event.metaKey) return;
+      var node = event.target && event.target.closest ? event.target.closest(scrollTargets) : null;
+      if (!node) return;
+      var maxY = node.scrollHeight - node.clientHeight;
+      var maxX = node.scrollWidth - node.clientWidth;
+      var horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.shiftKey;
+      var delta = horizontal ? (event.shiftKey ? event.deltaY : event.deltaX) : event.deltaY;
+      var max = horizontal ? maxX : maxY;
+      var current = horizontal ? node.scrollLeft : node.scrollTop;
+      if (max <= 0 || (delta < 0 && current <= 0) || (delta > 0 && current >= max)) return;
+      event.preventDefault();
+
+      var state = activeScrolls.get(node);
+      if (!state) {
+        state = { velocity: 0, frame: 0 };
+        activeScrolls.set(node, state);
+      }
+      state.velocity += delta * 0.72;
+      state.velocity = Math.max(-1500, Math.min(1500, state.velocity));
+      if (state.frame) return;
+
+      var last = performance.now();
+      function tick(now) {
+        var dt = Math.min(32, now - last);
+        last = now;
+        var pos = horizontal ? node.scrollLeft : node.scrollTop;
+        pos += state.velocity * dt / 1000;
+        if (horizontal) node.scrollLeft = pos;
+        else node.scrollTop = pos;
+        state.velocity *= Math.exp(-dt / 185);
+        if (Math.abs(state.velocity) < 7) {
+          state.velocity = 0;
+          state.frame = 0;
+          return;
+        }
+        state.frame = requestAnimationFrame(tick);
+      }
+      state.frame = requestAnimationFrame(tick);
+    }, { passive: false });
+  }
+
+  /* Motion blur is limited to the 3D game canvas so menus/HUD stay crisp. */
+  var lastBlur = -1;
+  function updateGameMotionBlur() {
+    var canvas = document.querySelector('canvas');
+    if (canvas) {
+      var speed = 0;
+      try {
+        if (window.p1 && window.p1.horizVel) {
+          speed = Math.hypot(window.p1.horizVel.x || 0, window.p1.horizVel.z || 0);
+        }
+      } catch (_) {}
+      var blur = reduceMotion ? 0 : Math.max(0, Math.min(1.65, (speed - 1.1) * 0.20));
+      if (Math.abs(blur - lastBlur) > 0.035) {
+        canvas.style.filter = blur > 0.04
+          ? 'blur(' + blur.toFixed(2) + 'px) saturate(1.06)'
+          : 'none';
+        canvas.style.transform = blur > 0.04 ? 'scale(1.003)' : 'none';
+        lastBlur = blur;
+      }
+    }
+    requestAnimationFrame(updateGameMotionBlur);
+  }
+  requestAnimationFrame(updateGameMotionBlur);
+})();
+</script>
 
 </body>
 </html>
